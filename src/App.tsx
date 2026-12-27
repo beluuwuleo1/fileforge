@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import WebTorrent from "webtorrent";
 import {
   Activity, Archive, ArrowDownToLine, AudioLines, Check, ChevronRight,
@@ -134,7 +134,7 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
       if(!f) throw new Error("Import a PDF first.");
       const doc=await PDFDocument.load(await f.arrayBuffer()),deg=Number(rotation);
       if(![90,180,270].includes(deg)) throw new Error("Choose 90, 180 or 270 degrees.");
-      doc.getPages().forEach(p=>p.setRotation({angle:(p.getRotation().angle+deg)%360}));
+      doc.getPages().forEach(p=>p.setRotation(degrees((p.getRotation().angle+deg)%360)));
       saveBlob(new Blob([await doc.save() as BlobPart],{type:"application/pdf"}),f.name.replace(/\.pdf$/i,"")+"-rotated.pdf");
       setMessage("Rotated "+doc.getPageCount()+" pages.");
     } catch(e){setMessage(String(e));} finally{setBusy(false);}
