@@ -64,6 +64,7 @@ FileForge is a mobile-friendly, browser-based file workspace for GitHub Pages. P
 - Responsive desktop and mobile interface.
 - Dark/light theme preference saved in the browser.
 - GitHub Pages build and deployment workflow.
+- Installable PWA manifest and service worker; successfully fetched same-origin resources are cached for later offline reuse.
 
 ## Still unfinished
 
@@ -77,7 +78,7 @@ These features are not represented as working tools yet:
 - 3D model preview and conversion.
 - Full EPUB layout/CSS/image rendering and richer book navigation.
 - Advanced font metadata editing.
-- Installable PWA/offline cache, persistent file storage, batch queue, Web Workers, accessibility/localization improvements and optional AI integrations.
+- Persistent file storage, batch queue, Web Workers, accessibility/localization improvements and optional AI integrations. Offline access is limited to resources already cached by the service worker.
 
 ## Development
 
