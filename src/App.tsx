@@ -47,6 +47,7 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
   const [height,setHeight] = useState("1200");
   const [format,setFormat] = useState("image/webp");
   const [torrentUrl,setTorrentUrl] = useState("");
+  const [torrentFile,setTorrentFile] = useState<File|null>(null);
   const [torrentStatus,setTorrentStatus] = useState("");
   const [torrentProgress,setTorrentProgress] = useState(0);
   const [torrentFiles,setTorrentFiles] = useState<string[]>([]);
@@ -113,8 +114,8 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
       const client = new (WebTorrent as any)();
       setTorrentClient(client);
       const input = torrentUrl.trim();
-      if (!input) throw new Error("Paste a magnet link or import a .torrent file.");
-      client.add(input,(torrent:any)=>{
+      if (!input && !torrentFile) throw new Error("Paste a magnet link or choose a .torrent file.");
+      client.add(torrentFile || input,(torrent:any)=>{
         setTorrentFiles(torrent.files.map((f:any)=>`${f.name} — ${formatBytes(f.length)}`));
         setTorrentStatus(`Metadata received: ${torrent.name || "Unnamed torrent"} · ${formatBytes(torrent.length)} · ${torrent.numPeers} peers`);
         const timer = setInterval(()=>{
@@ -150,7 +151,7 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
     {tool.id==="zip" && <div className="tool-body"><p>Create a ZIP archive from all imported files.</p><button onClick={makeZip} disabled={busy||!selected.length}>{busy?"Creating…":"Create ZIP archive"}</button><p className="hint">ZIP extraction and encrypted archives are planned for a later engine update.</p></div>}
     {tool.id==="pdf" && <div className="tool-body"><p>Select two or more PDF files in the file tray to combine their pages into one PDF.</p><button onClick={mergePdfs} disabled={busy||selected.length<2}>{busy?"Merging…":"Merge selected PDFs"}</button></div>}
     {tool.id==="inspect" && <div className="tool-body"><p>Imported file details:</p>{selected.length?selected.map(f=><div className="file-detail" key={f.name}><b>{f.name}</b><span>{f.type||"Unknown MIME"} · {formatBytes(f.size)}</span><span>Last modified: {new Date(f.lastModified).toLocaleString()}</span></div>):<p className="hint">Import files to inspect them.</p>}</div>}
-    {tool.id==="torrent" && <div className="tool-body"><div className="notice"><ShieldCheck size={18}/> Only download files you own or are authorized to access. Browser-based torrents use WebRTC peers; conventional TCP-only peers are unavailable.</div><label>Magnet link<input value={torrentUrl} onChange={e=>setTorrentUrl(e.target.value)} placeholder="magnet:?xt=urn:btih:…"/></label><button onClick={inspectTorrent} disabled={busy||!!torrentClient}>{busy?"Starting…":"Connect and download"}</button><button className="secondary" onClick={stopTorrent} disabled={!torrentClient}>Stop session</button><div className="progress"><span style={{width:torrentProgress+"%"}}/></div><p className="hint">{torrentStatus||"Torrent metadata and downloads are experimental. Browser support depends on compatible WebRTC trackers and available peers."}</p><ul>{torrentFiles.map(f=><li key={f}>{f}</li>)}</ul><div id="torrent-downloads" className="download-links"/></div>}
+    {tool.id==="torrent" && <div className="tool-body"><div className="notice"><ShieldCheck size={18}/> Only download files you own or are authorized to access. Browser-based torrents use WebRTC peers; conventional TCP-only peers are unavailable.</div><label>Magnet link<input value={torrentUrl} onChange={e=>setTorrentUrl(e.target.value)} placeholder="Paste a magnet URI"/></label><label>Or choose a .torrent file<input type="file" accept=".torrent,application/x-bittorrent" onChange={e=>setTorrentFile(e.target.files?.[0]||null)}/></label><button onClick={inspectTorrent} disabled={busy||!!torrentClient}>{busy?"Starting…":"Connect and download"}</button><button className="secondary" onClick={stopTorrent} disabled={!torrentClient}>Stop session</button><div className="progress"><span style={{width:torrentProgress+"%"}}/></div><p className="hint">{torrentStatus||"Torrent metadata and downloads are experimental. Browser support depends on compatible WebRTC trackers and available peers."}</p><ul>{torrentFiles.map(f=><li key={f}>{f}</li>)}</ul><div id="torrent-downloads" className="download-links"/></div>}
     {tool.status==="Planned" && <div className="tool-body"><div className="notice"><Info size={18}/> This category is in the roadmap. Its tools will be added with real processing engines, not fake buttons.</div></div>}
     {message && <pre className="result">{message}</pre>}
     {tool.id!=="json" && tool.id!=="torrent" && <div className="tool-body compact"><button className="secondary" onClick={()=>pickRef.current?.click()}><Upload size={16}/> Add files</button><input ref={pickRef} hidden type="file" multiple onChange={e=>onAdd(e.target.files)}/></div>}
