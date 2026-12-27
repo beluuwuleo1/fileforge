@@ -167,7 +167,7 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
       const opfDoc=new DOMParser().parseFromString(await opf.async("text"),"application/xml");
       const base=opfPath.includes("/")?opfPath.slice(0,opfPath.lastIndexOf("/")+1):"";
       const manifest=new Map(Array.from(opfDoc.querySelectorAll("manifest item")).map(el=>[el.getAttribute("id")||"",el.getAttribute("href")||""]));
-      const spine=Array.from(opfDoc.querySelectorAll("spine itemref")).map(el=>manifest.get(el.getAttribute("idref")||"")).filter(Boolean);
+      const spine=Array.from(opfDoc.querySelectorAll("spine itemref")).map(el=>manifest.get(el.getAttribute("idref")||"")).filter((href): href is string => Boolean(href));
       const chunks:string[]=[];
       for(const href of spine){const path=(base+decodeURIComponent(href)).replace(/\\/g,"/");const item=zip.file(path);if(!item)continue;const html=await item.async("text");const doc=new DOMParser().parseFromString(html,"text/html");doc.querySelectorAll("script,style,nav").forEach(n=>n.remove());chunks.push(doc.body.textContent||"");}
       setEpubText(chunks.join("\n\n").replace(/\n{3,}/g,"\n\n").trim());
