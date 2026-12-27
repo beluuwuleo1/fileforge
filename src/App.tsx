@@ -20,10 +20,20 @@ const tools: Tool[] = [
   {id:"zip",name:"ZIP workshop",description:"Create ZIP archives or inspect and extract files.",category:"Archives",icon:Archive},
   {id:"pdf",name:"PDF merger",description:"Combine multiple PDFs into one document.",category:"PDF",icon:FileText},
   {id:"json",name:"JSON formatter",description:"Format, validate and minify JSON.",category:"Developer",icon:Code2},
+  {id:"pdfsplit",name:"PDF page extractor",description:"Export selected pages as separate PDFs.",category:"PDF",icon:FileText},
+  {id:"pdfrotate",name:"PDF rotator",description:"Rotate pages in a PDF.",category:"PDF",icon:FileText},
+  {id:"extract",name:"ZIP extractor",description:"Extract ZIP archive contents.",category:"Archives",icon:Archive},
+  {id:"base64",name:"Base64 toolbox",description:"Encode and decode text.",category:"Developer",icon:Code2},
+  {id:"diff",name:"Text diff",description:"Compare text line by line.",category:"Developer",icon:Code2},
+  {id:"csv",name:"CSV to JSON",description:"Convert CSV data into JSON.",category:"Office",icon:FileText},
+  {id:"xml",name:"XML formatter",description:"Validate and format XML.",category:"Developer",icon:Code2},
+  {id:"uuid",name:"UUID generator",description:"Generate UUID v4 identifiers.",category:"Developer",icon:Code2},
+  {id:"media",name:"Media inspector",description:"Read audio and video metadata.",category:"Video",icon:Film},
+  {id:"rename",name:"Batch file renamer",description:"Rename and package imported files.",category:"File manager",icon:File},
   {id:"torrent",name:"Torrent workspace",description:"Inspect torrent metadata and download authorized content using browser-compatible peers.",category:"Torrent",icon:Activity,status:"Experimental"},
-  {id:"video",name:"Video workshop",description:"Video processing tools are being added in stages.",category:"Video",icon:Video,status:"Planned"},
-  {id:"audio",name:"Audio workshop",description:"Audio conversion and editing tools.",category:"Audio",icon:AudioLines,status:"Planned"},
-  {id:"office",name:"Office workshop",description:"Document, spreadsheet and presentation tools.",category:"Office",icon:FileText,status:"Planned"},
+  {id:"video",name:"Video workshop",description:"Video metadata and preview tools.",category:"Video",icon:Video},
+  {id:"audio",name:"Audio workshop",description:"Audio metadata and preview tools.",category:"Audio",icon:AudioLines},
+  {id:"office",name:"Office workshop",description:"CSV and text document utilities.",category:"Office",icon:FileText},
   {id:"3d",name:"3D workshop",description:"Inspect and preview 3D models.",category:"3D",icon:LayoutGrid,status:"Planned"}
 ];
 
@@ -51,6 +61,12 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
   const [torrentStatus,setTorrentStatus] = useState("");
   const [torrentProgress,setTorrentProgress] = useState(0);
   const [torrentFiles,setTorrentFiles] = useState<string[]>([]);
+  const [utilityText,setUtilityText] = useState("");
+  const [textA,setTextA] = useState("");
+  const [textB,setTextB] = useState("");
+  const [csvText,setCsvText] = useState("");
+  const [pageRange,setPageRange] = useState("*");
+  const [rotation,setRotation] = useState("90");
   const [torrentClient,setTorrentClient] = useState<any>(null);
   const pickRef = useRef<HTMLInputElement>(null);
   const selected = files.map(x=>x.file);
@@ -93,6 +109,48 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
       saveBlob(blob,"fileforge-archive.zip"); setMessage(`Created ZIP with ${selected.length} file(s).`);
     } catch(e) { setMessage(String(e)); } finally { setBusy(false); }
   }
+
+  async function splitPdf() {
+    setBusy(true); setMessage("");
+    try {
+      const f=selected.find(x=>x.name.toLowerCase().endsWith(".pdf"));
+      if(!f) throw new Error("Import a PDF first.");
+      const src=await PDFDocument.load(await f.arrayBuffer());
+      const indexes=pageRange.trim()==="*" ? src.getPageIndices() : pageRange.split(",").flatMap(part=>{
+        const pair=part.trim().split("-").map(Number),a=pair[0],b=pair[1]||pair[0];
+        if(!Number.isInteger(a)||a<1||b<a||b>src.getPageCount()) throw new Error("Use page ranges like 1,3-5 or *.");
+        return Array.from({length:b-a+1},(_,i)=>a-1+i);
+      });
+      const zip=new JSZip();
+      for(const index of indexes){const doc=await PDFDocument.create();const pages=await doc.copyPages(src,[index]);doc.addPage(pages[0]);zip.file("page-"+(index+1)+".pdf",await doc.save());}
+      saveBlob(await zip.generateAsync({type:"blob"}),"pdf-pages.zip");
+      setMessage("Exported "+indexes.length+" PDF page(s).");
+    } catch(e){setMessage(String(e));} finally{setBusy(false);}
+  }
+  async function rotatePdf() {
+    setBusy(true); setMessage("");
+    try {
+      const f=selected.find(x=>x.name.toLowerCase().endsWith(".pdf"));
+      if(!f) throw new Error("Import a PDF first.");
+      const doc=await PDFDocument.load(await f.arrayBuffer()),deg=Number(rotation);
+      if(![90,180,270].includes(deg)) throw new Error("Choose 90, 180 or 270 degrees.");
+      doc.getPages().forEach(p=>p.setRotation({angle:(p.getRotation().angle+deg)%360}));
+      saveBlob(new Blob([await doc.save() as BlobPart],{type:"application/pdf"}),f.name.replace(/\.pdf$/i,"")+"-rotated.pdf");
+      setMessage("Rotated "+doc.getPageCount()+" pages.");
+    } catch(e){setMessage(String(e));} finally{setBusy(false);}
+  }
+  async function extractZip() {
+    setBusy(true); setMessage("");
+    try {
+      const f=selected.find(x=>/\.zip$/i.test(x.name));
+      if(!f) throw new Error("Import a ZIP archive first.");
+      const zip=await JSZip.loadAsync(f),out=new JSZip(),entries=Object.values(zip.files).filter(x=>!x.dir);
+      for(const entry of entries) out.file(entry.name,await entry.async("uint8array"));
+      saveBlob(await out.generateAsync({type:"blob"}),"extracted-files.zip");
+      setMessage("Extracted "+entries.length+" files into a ZIP download.");
+    } catch(e){setMessage(String(e));} finally{setBusy(false);}
+  }
+
   async function mergePdfs() {
     setBusy(true); setMessage("");
     try {
@@ -146,6 +204,18 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
 
   return <div className="tool-panel">
     <div className="panel-heading"><div><span className="eyebrow">{tool.category} TOOL</span><h2>{tool.name}</h2><p>{tool.description}</p></div><tool.icon size={28}/></div>
+
+    {tool.id==="pdfsplit" && <div className="tool-body"><label>Pages to export<input value={pageRange} onChange={e=>setPageRange(e.target.value)} placeholder="1, 3-5 or *"/></label><p className="hint">Exports selected pages as separate PDFs inside one ZIP.</p><button onClick={splitPdf} disabled={busy}>Extract pages</button></div>}
+    {tool.id==="pdfrotate" && <div className="tool-body"><label>Rotation<select value={rotation} onChange={e=>setRotation(e.target.value)}><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">270° clockwise</option></select></label><button onClick={rotatePdf} disabled={busy}>Rotate PDF</button></div>}
+    {tool.id==="extract" && <div className="tool-body"><p>Import a ZIP archive, then extract its contents into a new ZIP download.</p><button onClick={extractZip} disabled={busy}>Extract ZIP</button></div>}
+    {tool.id==="base64" && <div className="tool-body"><label>Text or Base64<textarea value={utilityText} onChange={e=>setUtilityText(e.target.value)} rows={6}/></label><div className="button-row"><button onClick={()=>{try{setUtilityText(btoa(unescape(encodeURIComponent(utilityText))));setMessage("Encoded.");}catch(e){setMessage(String(e));}}}>Encode</button><button className="secondary" onClick={()=>{try{setUtilityText(decodeURIComponent(escape(atob(utilityText.trim()))));setMessage("Decoded.");}catch{setMessage("Invalid Base64.");}}}>Decode</button></div></div>}
+    {tool.id==="diff" && <div className="tool-body"><label>Original<textarea value={textA} onChange={e=>setTextA(e.target.value)} rows={5}/></label><label>New version<textarea value={textB} onChange={e=>setTextB(e.target.value)} rows={5}/></label><button onClick={()=>{const a=textA.split("\n"),b=textB.split("\n"),out=[];for(let i=0;i<Math.max(a.length,b.length);i++){if(a[i]===b[i])out.push("  "+(a[i]||""));else{if(a[i]!==undefined)out.push("- "+a[i]);if(b[i]!==undefined)out.push("+ "+b[i]);}}setMessage(out.join("\n")||"No differences.");}}>Compare lines</button></div>}
+    {tool.id==="csv" && <div className="tool-body"><label>CSV data<textarea value={csvText} onChange={e=>setCsvText(e.target.value)} rows={7}/></label><button onClick={()=>{try{const lines=csvText.trim().split(/\r?\n/);const parse=(line:string)=>{const cells=[];let v="",q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'&&line[i+1]==='"'&&q){v+='"';i++;}else if(c==='"')q=!q;else if(c===","&&!q){cells.push(v);v="";}else v+=c;}cells.push(v);return cells;};const headers=parse(lines.shift()||"");const rows=lines.map(line=>{const cells=parse(line);return Object.fromEntries(headers.map((h,i)=>[h,cells[i]||""]));});saveBlob(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"}),"converted.json");setMessage("Converted "+rows.length+" rows.");}catch(e){setMessage(String(e));}}}>Convert CSV to JSON</button></div>}
+    {tool.id==="xml" && <div className="tool-body"><label>XML source<textarea value={utilityText} onChange={e=>setUtilityText(e.target.value)} rows={7}/></label><button onClick={()=>{const doc=new DOMParser().parseFromString(utilityText,"application/xml");const err=doc.querySelector("parsererror");if(err){setMessage("Invalid XML.");return;}setUtilityText(new XMLSerializer().serializeToString(doc).replace(/></g,">\n<"));setMessage("XML is valid.");}}>Validate & format</button></div>}
+    {tool.id==="uuid" && <div className="tool-body"><button onClick={()=>setMessage(Array.from({length:10},()=>crypto.randomUUID()).join("\n"))}>Generate 10 UUIDs</button></div>}
+    {tool.id==="media" && <div className="tool-body"><p>Imported audio/video metadata supported by this browser:</p>{selected.filter(f=>f.type.startsWith("audio/")||f.type.startsWith("video/")).map(f=><div className="file-detail" key={f.name}><b>{f.name}</b><span>{f.type} · {formatBytes(f.size)}</span><button className="secondary" onClick={()=>{const url=URL.createObjectURL(f),el=document.createElement(f.type.startsWith("video/")?"video":"audio");el.onloadedmetadata=()=>{setMessage("Duration: "+el.duration.toFixed(2)+" seconds; dimensions: "+(el as HTMLVideoElement).videoWidth+" × "+(el as HTMLVideoElement).videoHeight);URL.revokeObjectURL(url);};el.onerror=()=>{setMessage("Unsupported media format.");URL.revokeObjectURL(url);};el.src=url;}}>Read metadata</button></div>)}</div>}
+    {tool.id==="rename" && <div className="tool-body"><p>Creates a ZIP with imported files renamed sequentially as file-1, file-2, etc.</p><button onClick={async()=>{if(!selected.length){setMessage("Import files first.");return;}const zip=new JSZip();selected.forEach((f,i)=>{const ext=f.name.includes(".")?"."+f.name.split(".").pop():"";zip.file("file-"+(i+1)+ext,f);});saveBlob(await zip.generateAsync({type:"blob"}),"renamed-files.zip");setMessage("Packaged "+selected.length+" renamed files.");}}>Rename & download ZIP</button></div>}
+
     {tool.id==="json" && <div className="tool-body"><label>Paste JSON<textarea value={json} onChange={e=>setJson(e.target.value)} placeholder='{"hello":"world"}' rows={9}/></label><div className="button-row"><button onClick={()=>{try{setJson(JSON.stringify(JSON.parse(json),null,2));setMessage("Valid JSON formatted.");}catch(e){setMessage(String(e));}}}>Format</button><button className="secondary" onClick={()=>{try{setJson(JSON.stringify(JSON.parse(json)));setMessage("JSON minified.");}catch(e){setMessage(String(e));}}}>Minify</button><button className="secondary" onClick={()=>{try{JSON.parse(json);setMessage("Valid JSON ✓");}catch(e){setMessage(String(e));}}}>Validate</button></div></div>}
     {tool.id==="image" && <div className="tool-body"><div className="two-fields"><label>Max width<input value={width} onChange={e=>setWidth(e.target.value)} inputMode="numeric"/></label><label>Max height<input value={height} onChange={e=>setHeight(e.target.value)} inputMode="numeric"/></label></div><label>Output format<select value={format} onChange={e=>setFormat(e.target.value)}><option value="image/webp">WebP</option><option value="image/jpeg">JPEG</option><option value="image/png">PNG</option></select></label><button onClick={convertImages} disabled={busy||!selected.length}>{busy?"Processing…":"Convert selected images"}</button><p className="hint">Uses the browser canvas. Animated images, SVG fidelity and some formats such as HEIC require specialized decoders and are not handled by this first image tool.</p></div>}
     {tool.id==="hash" && <div className="tool-body"><p>Calculate SHA-256 fingerprints for imported files without uploading them.</p><button onClick={hashFiles} disabled={busy||!selected.length}>{busy?"Calculating…":"Calculate SHA-256"}</button></div>}
