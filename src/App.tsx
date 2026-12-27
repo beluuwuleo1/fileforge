@@ -115,7 +115,8 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
       setTorrentClient(client);
       const input = torrentUrl.trim();
       if (!input && !torrentFile) throw new Error("Paste a magnet link or choose a .torrent file.");
-      client.add(torrentFile || input,(torrent:any)=>{
+      const torrentId = torrentFile ? new Uint8Array(await torrentFile.arrayBuffer()) : input;
+      client.add(torrentId,(torrent:any)=>{
         setTorrentFiles(torrent.files.map((f:any)=>`${f.name} — ${formatBytes(f.length)}`));
         setTorrentStatus(`Metadata received: ${torrent.name || "Unnamed torrent"} · ${formatBytes(torrent.length)} · ${torrent.numPeers} peers`);
         const timer = setInterval(()=>{
