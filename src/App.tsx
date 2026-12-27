@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import { PDFDocument, degrees } from "pdf-lib";
 import WebTorrent from "webtorrent/dist/webtorrent.min.js";
@@ -23,6 +23,9 @@ const tools: Tool[] = [
   {id:"pdfsplit",name:"PDF page extractor",description:"Export selected pages as separate PDFs.",category:"PDF",icon:FileText},
   {id:"pdfrotate",name:"PDF rotator",description:"Rotate pages in a PDF.",category:"PDF",icon:FileText},
   {id:"pdforder",name:"PDF page organizer",description:"Reorder or remove PDF pages.",category:"PDF",icon:FileText},
+  {id:"pdfmeta",name:"PDF metadata editor",description:"Edit PDF title, author and subject.",category:"PDF",icon:FileText},
+  {id:"imageedit",name:"Image transform",description:"Rotate, flip and recompress images.",category:"Images",icon:FileImage},
+  {id:"mediapreview",name:"Media preview",description:"Preview supported audio and video files.",category:"Video",icon:Video},
   {id:"url",name:"URL encoder",description:"Encode and decode URL components.",category:"Developer",icon:Code2},
   {id:"duplicates",name:"Duplicate finder",description:"Find identical files by SHA-256.",category:"File manager",icon:FileSearch},
   {id:"epub",name:"EPUB reader",description:"Read EPUB book text locally.",category:"Fonts & books",icon:FileText},
@@ -76,6 +79,13 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
   const [urlText,setUrlText] = useState("");
   const [epubText,setEpubText] = useState("");
   const [fontName,setFontName] = useState("FileForgePreview");
+  const [pdfTitle,setPdfTitle] = useState("");
+  const [pdfAuthor,setPdfAuthor] = useState("");
+  const [pdfSubject,setPdfSubject] = useState("");
+  const [imageRotation,setImageRotation] = useState("0");
+  const [flipX,setFlipX] = useState(false);
+  const [flipY,setFlipY] = useState(false);
+  const [mediaUrl,setMediaUrl] = useState("");
   const [torrentClient,setTorrentClient] = useState<any>(null);
   const pickRef = useRef<HTMLInputElement>(null);
   const selected = files.map(x=>x.file);
@@ -90,6 +100,36 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
       }));
       setMessage(rows.join("\n\n") || "Import files first.");
     } catch(e) { setMessage(String(e)); } finally { setBusy(false); }
+  }
+  async function transformImages() {
+    setBusy(true); setMessage("");
+    try {
+      const images=selected.filter(f=>f.type.startsWith("image/"));
+      if(!images.length) throw new Error("Import one or more images first.");
+      for(const f of images){
+        const bitmap=await createImageBitmap(f),angle=Number(imageRotation)*Math.PI/180;
+        const swap=Math.abs(Number(imageRotation))%180===90;
+        const canvas=document.createElement("canvas");
+        canvas.width=swap?bitmap.height:bitmap.width; canvas.height=swap?bitmap.width:bitmap.height;
+        const ctx=canvas.getContext("2d"); if(!ctx) throw new Error("Canvas unavailable.");
+        ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(angle);ctx.scale(flipX?-1:1,flipY?-1:1);
+        ctx.drawImage(bitmap,-bitmap.width/2,-bitmap.height/2);bitmap.close();
+        const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("Image export failed.")),format,.86));
+        const ext=format.split("/")[1].replace("jpeg","jpg");
+        saveBlob(blob,f.name.replace(/\.[^.]+$/,"")+"-edited."+ext);
+      }
+      setMessage("Transformed "+images.length+" image(s).");
+    }catch(e){setMessage(String(e));}finally{setBusy(false);}
+  }
+  async function editPdfMetadata(){
+    setBusy(true);setMessage("");
+    try{
+      const f=selected.find(x=>/\.pdf$/i.test(x.name));if(!f)throw new Error("Import a PDF first.");
+      const doc=await PDFDocument.load(await f.arrayBuffer());
+      if(pdfTitle)doc.setTitle(pdfTitle);if(pdfAuthor)doc.setAuthor(pdfAuthor);if(pdfSubject)doc.setSubject(pdfSubject);
+      saveBlob(new Blob([await doc.save() as BlobPart],{type:"application/pdf"}),f.name.replace(/\.pdf$/i,"")+"-metadata.pdf");
+      setMessage("Saved a copy with updated metadata.");
+    }catch(e){setMessage(String(e));}finally{setBusy(false);}
   }
   async function convertImages() {
     setBusy(true); setMessage("");
@@ -253,6 +293,9 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
     <div className="panel-heading"><div><span className="eyebrow">{tool.category} TOOL</span><h2>{tool.name}</h2><p>{tool.description}</p></div><tool.icon size={28}/></div>
 
     {tool.id==="pdfsplit" && <div className="tool-body"><label>Pages to export<input value={pageRange} onChange={e=>setPageRange(e.target.value)} placeholder="1, 3-5 or *"/></label><p className="hint">Exports selected pages as separate PDFs inside one ZIP.</p><button onClick={splitPdf} disabled={busy}>Extract pages</button></div>}
+    {tool.id==="pdfmeta" && <div className="tool-body"><label>Title<input value={pdfTitle} onChange={e=>setPdfTitle(e.target.value)}/></label><label>Author<input value={pdfAuthor} onChange={e=>setPdfAuthor(e.target.value)}/></label><label>Subject<input value={pdfSubject} onChange={e=>setPdfSubject(e.target.value)}/></label><button onClick={editPdfMetadata} disabled={busy}>Save metadata copy</button></div>}
+    {tool.id==="imageedit" && <div className="tool-body"><label>Rotate<select value={imageRotation} onChange={e=>setImageRotation(e.target.value)}><option value="0">No rotation</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label><label><input type="checkbox" checked={flipX} onChange={e=>setFlipX(e.target.checked)}/> Flip horizontally</label><label><input type="checkbox" checked={flipY} onChange={e=>setFlipY(e.target.checked)}/> Flip vertically</label><label>Output format<select value={format} onChange={e=>setFormat(e.target.value)}><option value="image/webp">WebP</option><option value="image/jpeg">JPEG</option><option value="image/png">PNG</option></select></label><button onClick={transformImages} disabled={busy}>Transform images</button><p className="hint">Exports a new file; originals are unchanged.</p></div>}
+    {tool.id==="mediapreview" && <div className="tool-body"><p>Select a supported audio or video file from the imported file tray.</p>{selected.filter(f=>f.type.startsWith("audio/")||f.type.startsWith("video/")).map(f=><div className="file-detail" key={f.name}><b>{f.name}</b><button className="secondary" onClick={()=>{if(mediaUrl)URL.revokeObjectURL(mediaUrl);setMediaUrl(URL.createObjectURL(f));}}>Preview this file</button></div>)}{mediaUrl&&<video controls src={mediaUrl} style={{width:"100%",maxHeight:260}}/>}</div>}
     {tool.id==="pdforder" && <div className="tool-body"><label>Page order<input value={pageOrder} onChange={e=>setPageOrder(e.target.value)} placeholder="3,1,2 or *"/></label><p className="hint">Enter page numbers in the order you want. Leave out pages to remove them.</p><button onClick={organizePdf} disabled={busy}>Reorder / remove pages</button></div>}
     {tool.id==="url" && <div className="tool-body"><label>Text or URL component<textarea value={urlText} onChange={e=>setUrlText(e.target.value)} rows={5}/></label><div className="button-row"><button onClick={()=>{try{setUrlText(encodeURIComponent(urlText));setMessage("Encoded URL component.");}catch(e){setMessage(String(e));}}}>Encode</button><button className="secondary" onClick={()=>{try{setUrlText(decodeURIComponent(urlText));setMessage("Decoded URL component.");}catch{setMessage("Invalid encoded text.");}}}>Decode</button></div></div>}
     {tool.id==="duplicates" && <div className="tool-body"><p>Compare file contents using SHA-256. Matching hashes indicate identical file contents.</p><button onClick={async()=>{setBusy(true);try{const rows=await Promise.all(selected.map(async f=>({name:f.name,size:f.size,hash:[...new Uint8Array(await crypto.subtle.digest("SHA-256",await f.arrayBuffer()))].map(b=>b.toString(16).padStart(2,"0")).join("")})));const groups=new Map<string,string[]>();rows.forEach(r=>groups.set(r.hash,[...(groups.get(r.hash)||[]),r.name]));const dup=[...groups.values()].filter(g=>g.length>1);setMessage(dup.length?dup.map(g=>"Duplicate group: "+g.join(", ")).join("\n"):"No identical files found.");}catch(e){setMessage(String(e));}finally{setBusy(false);}}} disabled={busy||!selected.length}>Scan for duplicates</button></div>}
@@ -287,7 +330,8 @@ export default function App() {
   const [files,setFiles] = useState<Imported[]>([]);
   const [query,setQuery] = useState("");
   const [mobileNav,setMobileNav] = useState(false);
-  const [dark,setDark] = useState(true);
+  const [dark,setDark] = useState(()=>{try{return localStorage.getItem("fileforge-theme")!=="light";}catch{return true;}});
+  useEffect(()=>{try{localStorage.setItem("fileforge-theme",dark?"dark":"light");}catch{}},[dark]);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeTool = tools.find(t=>t.id===active) || tools[0];
   const filtered = useMemo(()=>tools.filter(t=>(category==="All tools"||t.category===category)&&(t.name+" "+t.description).toLowerCase().includes(query.toLowerCase())),[category,query]);
