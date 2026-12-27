@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import { PDFDocument, degrees } from "pdf-lib";
-import WebTorrent from "webtorrent";
+import WebTorrent from "webtorrent/dist/webtorrent.min.js";
 import {
   Activity, Archive, ArrowDownToLine, AudioLines, Check, ChevronRight,
   Clipboard, Code2, File, FileArchive, FileImage, FileSearch, FileText,
