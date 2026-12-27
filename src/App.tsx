@@ -22,6 +22,11 @@ const tools: Tool[] = [
   {id:"json",name:"JSON formatter",description:"Format, validate and minify JSON.",category:"Developer",icon:Code2},
   {id:"pdfsplit",name:"PDF page extractor",description:"Export selected pages as separate PDFs.",category:"PDF",icon:FileText},
   {id:"pdfrotate",name:"PDF rotator",description:"Rotate pages in a PDF.",category:"PDF",icon:FileText},
+  {id:"pdforder",name:"PDF page organizer",description:"Reorder or remove PDF pages.",category:"PDF",icon:FileText},
+  {id:"url",name:"URL encoder",description:"Encode and decode URL components.",category:"Developer",icon:Code2},
+  {id:"duplicates",name:"Duplicate finder",description:"Find identical files by SHA-256.",category:"File manager",icon:FileSearch},
+  {id:"epub",name:"EPUB reader",description:"Read EPUB book text locally.",category:"Fonts & books",icon:FileText},
+  {id:"font",name:"Font previewer",description:"Preview and install a font temporarily.",category:"Fonts & books",icon:FileText},
   {id:"extract",name:"ZIP extractor",description:"Extract ZIP archive contents.",category:"Archives",icon:Archive},
   {id:"base64",name:"Base64 toolbox",description:"Encode and decode text.",category:"Developer",icon:Code2},
   {id:"diff",name:"Text diff",description:"Compare text line by line.",category:"Developer",icon:Code2},
@@ -67,6 +72,10 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
   const [csvText,setCsvText] = useState("");
   const [pageRange,setPageRange] = useState("*");
   const [rotation,setRotation] = useState("90");
+  const [pageOrder,setPageOrder] = useState("*");
+  const [urlText,setUrlText] = useState("");
+  const [epubText,setEpubText] = useState("");
+  const [fontName,setFontName] = useState("FileForgePreview");
   const [torrentClient,setTorrentClient] = useState<any>(null);
   const pickRef = useRef<HTMLInputElement>(null);
   const selected = files.map(x=>x.file);
@@ -125,6 +134,44 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
       for(const index of indexes){const doc=await PDFDocument.create();const pages=await doc.copyPages(src,[index]);doc.addPage(pages[0]);zip.file("page-"+(index+1)+".pdf",await doc.save());}
       saveBlob(await zip.generateAsync({type:"blob"}),"pdf-pages.zip");
       setMessage("Exported "+indexes.length+" PDF page(s).");
+    } catch(e){setMessage(String(e));} finally{setBusy(false);}
+  }
+  async function organizePdf() {
+    setBusy(true); setMessage("");
+    try {
+      const f=selected.find(x=>x.name.toLowerCase().endsWith(".pdf"));
+      if(!f) throw new Error("Import a PDF first.");
+      const src=await PDFDocument.load(await f.arrayBuffer());
+      const raw=pageOrder.trim()==="*" ? src.getPageIndices() : pageOrder.split(",").map(x=>Number(x.trim())-1);
+      if(!raw.length || raw.some(i=>!Number.isInteger(i)||i<0||i>=src.getPageCount())) throw new Error("Enter page numbers in the desired order, e.g. 3,1,2. Use * for all pages.");
+      const out=await PDFDocument.create();
+      const pages=await out.copyPages(src,raw);
+      pages.forEach(p=>out.addPage(p));
+      saveBlob(new Blob([await out.save() as BlobPart],{type:"application/pdf"}),f.name.replace(/\.pdf$/i,"")+"-organized.pdf");
+      setMessage("Created a PDF with "+raw.length+" page(s) in the requested order. Omit page numbers to remove those pages.");
+    } catch(e){setMessage(String(e));} finally{setBusy(false);}
+  }
+  async function readEpub() {
+    setBusy(true); setMessage("");
+    try {
+      const f=selected.find(x=>/\.epub$/i.test(x.name));
+      if(!f) throw new Error("Import an EPUB file first.");
+      const zip=await JSZip.loadAsync(f);
+      const container=zip.file("META-INF/container.xml");
+      if(!container) throw new Error("This EPUB has no container.xml.");
+      const xml=new DOMParser().parseFromString(await container.async("text"),"application/xml");
+      const opfPath=xml.querySelector("rootfile")?.getAttribute("full-path");
+      if(!opfPath) throw new Error("Could not locate the EPUB package document.");
+      const opf=zip.file(opfPath);
+      if(!opf) throw new Error("EPUB package document is missing.");
+      const opfDoc=new DOMParser().parseFromString(await opf.async("text"),"application/xml");
+      const base=opfPath.includes("/")?opfPath.slice(0,opfPath.lastIndexOf("/")+1):"";
+      const manifest=new Map(Array.from(opfDoc.querySelectorAll("manifest item")).map(el=>[el.getAttribute("id")||"",el.getAttribute("href")||""]));
+      const spine=Array.from(opfDoc.querySelectorAll("spine itemref")).map(el=>manifest.get(el.getAttribute("idref")||"")).filter(Boolean);
+      const chunks:string[]=[];
+      for(const href of spine){const path=(base+decodeURIComponent(href)).replace(/\\/g,"/");const item=zip.file(path);if(!item)continue;const html=await item.async("text");const doc=new DOMParser().parseFromString(html,"text/html");doc.querySelectorAll("script,style,nav").forEach(n=>n.remove());chunks.push(doc.body.textContent||"");}
+      setEpubText(chunks.join("\\n\\n").replace(/\\n{3,}/g,"\\n\\n").trim());
+      setMessage("Loaded EPUB text locally. Formatting and images are not included in this simple reader.");
     } catch(e){setMessage(String(e));} finally{setBusy(false);}
   }
   async function rotatePdf() {
@@ -206,6 +253,11 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
     <div className="panel-heading"><div><span className="eyebrow">{tool.category} TOOL</span><h2>{tool.name}</h2><p>{tool.description}</p></div><tool.icon size={28}/></div>
 
     {tool.id==="pdfsplit" && <div className="tool-body"><label>Pages to export<input value={pageRange} onChange={e=>setPageRange(e.target.value)} placeholder="1, 3-5 or *"/></label><p className="hint">Exports selected pages as separate PDFs inside one ZIP.</p><button onClick={splitPdf} disabled={busy}>Extract pages</button></div>}
+    {tool.id==="pdforder" && <div className="tool-body"><label>Page order<input value={pageOrder} onChange={e=>setPageOrder(e.target.value)} placeholder="3,1,2 or *"/></label><p className="hint">Enter page numbers in the order you want. Leave out pages to remove them.</p><button onClick={organizePdf} disabled={busy}>Reorder / remove pages</button></div>}
+    {tool.id==="url" && <div className="tool-body"><label>Text or URL component<textarea value={urlText} onChange={e=>setUrlText(e.target.value)} rows={5}/></label><div className="button-row"><button onClick={()=>{try{setUrlText(encodeURIComponent(urlText));setMessage("Encoded URL component.");}catch(e){setMessage(String(e));}}}>Encode</button><button className="secondary" onClick={()=>{try{setUrlText(decodeURIComponent(urlText));setMessage("Decoded URL component.");}catch{setMessage("Invalid encoded text.");}}}>Decode</button></div></div>}
+    {tool.id==="duplicates" && <div className="tool-body"><p>Compare file contents using SHA-256. Matching hashes indicate identical file contents.</p><button onClick={async()=>{setBusy(true);try{const rows=await Promise.all(selected.map(async f=>({name:f.name,size:f.size,hash:[...new Uint8Array(await crypto.subtle.digest("SHA-256",await f.arrayBuffer()))].map(b=>b.toString(16).padStart(2,"0")).join("")})));const groups=new Map<string,string[]>();rows.forEach(r=>groups.set(r.hash,[...(groups.get(r.hash)||[]),r.name]));const dup=[...groups.values()].filter(g=>g.length>1);setMessage(dup.length?dup.map(g=>"Duplicate group: "+g.join(", ")).join("\\n"):"No identical files found.");}catch(e){setMessage(String(e));}finally{setBusy(false);}}} disabled={busy||!selected.length}>Scan for duplicates</button></div>}
+    {tool.id==="epub" && <div className="tool-body"><p>Import an .epub book to extract its reading text in the browser.</p><button onClick={readEpub} disabled={busy}>Open EPUB</button>{epubText&&<pre className="result">{epubText}</pre>}</div>}
+    {tool.id==="font" && <div className="tool-body"><label>Preview font name<input value={fontName} onChange={e=>setFontName(e.target.value)}/></label><button onClick={async()=>{const f=selected.find(x=>/\.(ttf|otf|woff2?)$/i.test(x.name));if(!f){setMessage("Import a TTF, OTF, WOFF or WOFF2 font first.");return;}try{const url=URL.createObjectURL(f);const face=new FontFace(fontName,"url("+url+")");await face.load();document.fonts.add(face);setMessage("Font loaded for this browser session. Preview: "+fontName);}catch(e){setMessage("Could not load this font: "+String(e));}}}>Load font preview</button><p style={{fontFamily:fontName,fontSize:22}}>The quick brown fox jumps over the lazy dog. 0123456789</p></div>}
     {tool.id==="pdfrotate" && <div className="tool-body"><label>Rotation<select value={rotation} onChange={e=>setRotation(e.target.value)}><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">270° clockwise</option></select></label><button onClick={rotatePdf} disabled={busy}>Rotate PDF</button></div>}
     {tool.id==="extract" && <div className="tool-body"><p>Import a ZIP archive, then extract its contents into a new ZIP download.</p><button onClick={extractZip} disabled={busy}>Extract ZIP</button></div>}
     {tool.id==="base64" && <div className="tool-body"><label>Text or Base64<textarea value={utilityText} onChange={e=>setUtilityText(e.target.value)} rows={6}/></label><div className="button-row"><button onClick={()=>{try{setUtilityText(btoa(unescape(encodeURIComponent(utilityText))));setMessage("Encoded.");}catch(e){setMessage(String(e));}}}>Encode</button><button className="secondary" onClick={()=>{try{setUtilityText(decodeURIComponent(escape(atob(utilityText.trim()))));setMessage("Decoded.");}catch{setMessage("Invalid Base64.");}}}>Decode</button></div></div>}
