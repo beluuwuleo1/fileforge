@@ -134,7 +134,9 @@ function ToolPanel({tool, files, onAdd}: {tool: Tool; files: Imported[]; onAdd:(
   async function convertImages() {
     setBusy(true); setMessage("");
     try {
-      for (const f of selected) {
+      const images = selected.filter(f => f.type.startsWith("image/"));
+      if (!images.length) throw new Error("Import one or more images first.");
+      for (const f of images) {
         const bitmap = await createImageBitmap(f);
         const canvas = document.createElement("canvas");
         const w = Math.max(1, Math.min(12000, Number(width)||bitmap.width));
